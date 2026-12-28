@@ -643,7 +643,7 @@ def render_html(repo):
       justify-content: space-between;
       text-align: start;
       gap: 8px;
-      padding: 5px 14px;
+      padding: 5px 20px 5px 14px;
     }
     #current-title, .select-value {
       overflow: hidden;
@@ -863,7 +863,7 @@ def render_html(repo):
     @media (max-width: 860px) {
       .stage { padding: 20px 20px calc(84px + var(--bottom)); }
       .picker input { font-size: 16px; }
-      .current { padding-inline: 12px 8px; }
+      .current { padding-inline: 12px 16px; }
       .split, .pair { grid-template-columns: 1fr; }
     }
     @media (max-width: 700px) {
@@ -878,7 +878,7 @@ def render_html(repo):
     <div class="bar">
       <button type="button" class="current" id="menu" aria-controls="picker" aria-expanded="false" title="Browse checkpoints">
         <span id="current-title" aria-live="polite" aria-atomic="true"></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <button type="button" class="step" id="prev" aria-label="Previous checkpoint" title="Previous checkpoint">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
