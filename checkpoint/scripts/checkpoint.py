@@ -479,28 +479,7 @@ def render_html(repo):
 
         sections.append(
             """
-            <article class="checkpoint" id="{id}" hidden>
-              <header class="checkpoint-header">
-                <h1 title="{title}"><span>{id} · </span>{title}</h1>
-                <span class="branch" title="Branch: {branch}">
-                  <svg viewBox="0 0 24 24" role="img" aria-label="Branch">
-                    <circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>
-                    <path d="M6 3v12m12-6c0 6-12 3-12 6"/>
-                  </svg>
-                  <span>{branch}</span>
-                </span>
-                <span class="meta">{when}</span>
-                <button class="info" type="button" aria-label="Checkpoint details" popovertarget="info-{id}">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>
-                  </svg>
-                </button>
-                <div id="info-{id}" class="details" popover>
-                  <strong>{id} · {title}</strong>
-                  <p>Branch: {branch}</p>
-                  <p>{when}</p>
-                </div>
-              </header>
+            <article class="checkpoint" id="{id}" aria-labelledby="current-title" hidden>
               <section class="block" aria-label="Screens">
                 {screens}
               </section>
@@ -522,9 +501,6 @@ def render_html(repo):
             </article>
             """.format(
                 id=esc(checkpoint_id),
-                title=esc(title),
-                when=esc(when),
-                branch=esc(branch),
                 screens=screen_gallery(checkpoint_id, screens[checkpoint_id]),
                 state=esc(meta.get("state") or "No state recorded."),
                 decisions=list_items(meta.get("decisions")),
@@ -553,9 +529,9 @@ def render_html(repo):
         body = "".join(sections)
         nav_html = "".join(nav)
 
-    # Keep the viewer portable when opened offline, without a local Inter install.
-    inter = Path(__file__).resolve().parent.parent / "assets" / "inter"
-    font_data = base64.b64encode((inter / "InterVariable.woff2").read_bytes()).decode("ascii")
+    # Embed Allo at its default roundness so the viewer works offline.
+    font_dir = Path(__file__).resolve().parent.parent / "assets" / "allo"
+    font_data = base64.b64encode((font_dir / "AlloVariableFriendly.woff2").read_bytes()).decode("ascii")
     page = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -563,10 +539,10 @@ def render_html(repo):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Checkpoints</title>
   <style>
-    /* __INTER_LICENSE__ */
+    /* __FONT_LICENSE__ */
     @font-face {
-      font-family: "Inter";
-      src: url("data:font/woff2;base64,__INTER_FONT__") format("woff2");
+      font-family: "Allo";
+      src: url("data:font/woff2;base64,__FONT_DATA__") format("woff2");
       font-weight: 100 900;
       font-display: swap;
     }
@@ -577,36 +553,42 @@ def render_html(repo):
       --card: #fbf8f2;
       --accent: #234136;
       --tint: #efe8dc;
-      --bottom: max(20px, env(safe-area-inset-bottom));
+      --gutter: 28px;
+      --header-inset: max(16px, env(safe-area-inset-top));
+      --pill-height: 62px;
+      --menu-top: calc(var(--header-inset) + var(--pill-height) + 8px);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       background: var(--card);
       color: var(--ink);
-      font: 16px/1.5 "Inter", sans-serif;
+      font: 16px/1.5 "Allo", sans-serif;
     }
     .stage {
-      padding: 28px 28px calc(92px + var(--bottom));
+      padding: 0 var(--gutter) max(var(--gutter), env(safe-area-inset-bottom));
     }
+    .stage > .empty { padding-top: var(--gutter); }
     .dock {
-      position: fixed;
-      inset: auto 0 var(--bottom);
-      width: min(420px, 100% - 24px);
-      margin: auto;
-      z-index: 10;
+      position: relative;
+      flex: 0 1 max-content;
+      max-width: 420px;
+      min-width: 0;
+      margin-inline-end: auto;
       font-size: 14px;
       line-height: 1.35;
     }
-    .bar, .picker {
+    .bar, .info, .mobile-info, .picker {
       background: var(--card);
       border: 1px solid var(--line);
+      border-radius: 999px;
       box-shadow: 0 12px 36px rgba(50, 37, 18, .16), 0 2px 6px rgba(50, 37, 18, .08);
     }
-    .bar, .current { border-radius: 999px; }
+    .bar, .info { height: var(--pill-height); }
     .bar {
+      --step: 44px;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+      grid-template-columns: repeat(2, var(--step)) minmax(0, 1fr);
       align-items: center;
       gap: 6px;
       padding: 8px;
@@ -630,7 +612,7 @@ def render_html(repo):
     .bar .step {
       display: grid;
       place-items: center;
-      height: 44px;
+      height: var(--step);
       background: var(--tint);
       border-radius: 50%;
     }
@@ -638,19 +620,22 @@ def render_html(repo):
     .step:disabled { opacity: .38; cursor: default; }
     .current {
       display: flex;
+      width: fit-content;
+      max-width: min(100%, 302px);
       min-height: 44px;
       align-items: center;
-      justify-content: space-between;
       text-align: start;
       gap: 8px;
       padding: 5px 20px 5px 14px;
+      border-radius: 999px;
+      letter-spacing: inherit;
     }
     #current-title, .select-value {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    #current-title { font-weight: 600; }
+    .dock .current[aria-expanded="true"] { background: var(--tint); }
     .nav-meta {
       font-size: 12px;
       font-variant-numeric: tabular-nums;
@@ -660,11 +645,14 @@ def render_html(repo):
     .picker {
       border-radius: 22px;
       position: absolute;
-      inset: auto 0 calc(100% + 10px);
+      top: calc(100% + 8px);
+      left: 0;
+      width: min(420px, 100vw - 2 * var(--gutter));
+      white-space: normal;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(118px, 37%);
+      grid-template-columns: minmax(0, 1fr) minmax(132px, 37%);
       grid-template-rows: auto minmax(0, 1fr);
-      max-height: min(420px, 100dvh - var(--bottom) - 98px);
+      max-height: min(420px, 100dvh - var(--menu-top) - 12px);
       padding: 10px;
       gap: 8px;
     }
@@ -681,7 +669,7 @@ def render_html(repo):
       padding: 0 10px;
     }
     .picker input::placeholder { color: var(--muted); }
-    .dock :focus-visible {
+    .checkpoint-header :focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
@@ -726,7 +714,7 @@ def render_html(repo):
     h3 { font-size: 22px; margin-bottom: 12px; }
     h4 { font-size: 16px; margin: 16px 0 8px; }
     p { margin: 0; }
-    .meta, .empty, figcaption, h1 span { color: var(--muted); }
+    .meta, .empty, figcaption, #current-id { color: var(--muted); }
     input, button { font: inherit; }
     .nav-list {
       overflow: auto;
@@ -768,22 +756,28 @@ def render_html(repo):
       .dock .step:enabled:hover { background: #e1d7c7; }
     }
     .checkpoint {
-      scroll-margin-top: 28px;
+      scroll-margin-top: calc(var(--menu-top) + 16px);
       overflow-wrap: anywhere;
     }
+    .checkpoint > .block:first-child { margin-top: 0; }
     .checkpoint-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      padding-block: var(--header-inset) 20px;
+      pointer-events: none;
       display: flex;
       align-items: center;
       gap: 20px;
       font-size: 14px;
       white-space: nowrap;
     }
-    .checkpoint-header h1, .branch span {
+    .checkpoint-header > * { pointer-events: auto; }
+    .branch span {
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .checkpoint-header h1 { margin-inline-end: auto; }
-    .checkpoint-header svg {
+    .info svg, .mobile-info svg {
       flex: none;
       width: 16px;
       height: 16px;
@@ -796,25 +790,36 @@ def render_html(repo):
       display: flex;
       align-items: center;
       gap: 6px;
-      max-width: 25%;
       min-width: 0;
       font-weight: 600;
       color: var(--accent);
     }
     .info {
-      display: none;
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      max-width: 46%;
       color: var(--muted);
-      background: transparent;
-      border: 0;
-      padding: 10px;
-      margin: -10px;
+      padding: 0 22px;
+    }
+    .mobile-info {
+      display: none;
+      flex: none;
+      place-items: center;
+      width: var(--pill-height);
+      height: var(--pill-height);
+      color: var(--muted);
       cursor: pointer;
     }
-    .info svg { width: 20px; height: 20px; }
+    .mobile-info svg { width: 20px; height: 20px; }
     .details {
-      inset: 54px 16px auto auto;
+      inset: var(--menu-top) var(--gutter) auto auto;
       margin: 0;
-      max-width: calc(100% - 32px);
+      max-width: min(420px, 100% - 2 * var(--gutter));
+      max-height: calc(100dvh - var(--menu-top) - 12px);
+      overflow-wrap: anywhere;
       padding: 14px 18px;
       white-space: normal;
       color: var(--ink);
@@ -857,35 +862,45 @@ def render_html(repo):
       overflow: auto;
       background: var(--tint);
       border-radius: 12px;
-      font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      font-variant-ligatures: none;
     }
     [hidden] { display: none !important; }
     @media (max-width: 860px) {
-      .stage { padding: 20px 20px calc(84px + var(--bottom)); }
+      :root { --gutter: 16px; --pill-height: 54px; }
+      .checkpoint-header { gap: 12px; padding-bottom: 16px; }
+      .bar { --step: 40px; padding: 6px; gap: 4px; }
+      .current { min-height: 40px; padding-inline: 12px 16px; }
+      .info { padding-inline: 16px; gap: 12px; }
       .picker input { font-size: 16px; }
-      .current { padding-inline: 12px 16px; }
       .split, .pair { grid-template-columns: 1fr; }
     }
     @media (max-width: 700px) {
-      .branch, .meta { display: none; }
-      .info { display: flex; }
+      .info { display: none; }
+      .mobile-info { display: grid; }
     }
   </style>
 </head>
 <body>
-  <main class="stage">__BODY__</main>
-  <nav class="dock" id="dock" aria-label="Checkpoints" hidden>
+  <main class="stage">
+  <header class="checkpoint-header" id="header" hidden>
+  <nav class="dock" id="dock" aria-label="Checkpoints">
     <div class="bar">
-      <button type="button" class="current" id="menu" aria-controls="picker" aria-expanded="false" title="Browse checkpoints">
-        <span id="current-title" aria-live="polite" aria-atomic="true"></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
       <button type="button" class="step" id="prev" aria-label="Previous checkpoint" title="Previous checkpoint">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
       </button>
       <button type="button" class="step" id="next" aria-label="Next checkpoint" title="Next checkpoint">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
       </button>
+      <h1>
+        <button type="button" class="current" id="menu" aria-controls="picker" aria-expanded="false" title="Browse checkpoints">
+          <span id="current-title" aria-live="polite" aria-atomic="true"><span id="current-id"></span><span id="current-name"></span></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </h1>
     </div>
     <div class="picker" id="picker" hidden>
       <input id="search" type="search" aria-label="Search checkpoints by name, branch or date" placeholder="Search" autocomplete="off">
@@ -905,6 +920,29 @@ def render_html(repo):
       </div>
     </div>
   </nav>
+  <div class="info">
+    <span class="branch">
+      <svg viewBox="0 0 24 24" role="img" aria-label="Branch">
+        <circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>
+        <path d="M6 3v12m12-6c0 6-12 3-12 6"/>
+      </svg>
+      <span id="current-branch"></span>
+    </span>
+    <span class="meta" id="current-when"></span>
+  </div>
+  <button class="mobile-info" type="button" aria-label="Checkpoint details" popovertarget="details">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>
+    </svg>
+  </button>
+  <div id="details" class="details" popover>
+    <strong id="detail-title"></strong>
+    <p id="detail-branch"></p>
+    <p id="detail-when"></p>
+  </div>
+  </header>
+  __BODY__
+  </main>
   <script>
     const items = Array.from(document.querySelectorAll("[data-checkpoint]"));
     const articles = Array.from(document.querySelectorAll("article.checkpoint"));
@@ -918,7 +956,8 @@ def render_html(repo):
     const branchMenu = document.getElementById("branch-menu");
     const prev = document.getElementById("prev");
     const next = document.getElementById("next");
-    const currentTitle = document.getElementById("current-title");
+    const header = document.getElementById("header");
+    const currentBranch = document.getElementById("current-branch");
     const noMatches = document.getElementById("no-matches");
     let current = -1;
     let selectedBranch = branchMenu.firstElementChild;
@@ -961,14 +1000,20 @@ def render_html(repo):
       if (!items[index]) return;
       const fromPicker = !picker.hidden;
       setPicker(false);
-      const {checkpoint, name} = items[index].dataset;
+      const {checkpoint, name, branch, when} = items[index].dataset;
       articles.forEach(article => { article.hidden = article.id !== checkpoint; });
       if (current >= 0) items[current].removeAttribute("aria-current");
       items[index].setAttribute("aria-current", "true");
-      currentTitle.textContent = checkpoint + " · " + name;
+      document.getElementById("current-id").textContent = checkpoint + " · ";
+      document.getElementById("current-name").textContent = name;
+      currentBranch.textContent = branch;
+      document.getElementById("current-when").textContent = when;
+      document.getElementById("detail-title").textContent = checkpoint + " · " + name;
+      document.getElementById("detail-branch").textContent = "Branch: " + branch;
+      document.getElementById("detail-when").textContent = when;
       prev.disabled = index === 0;
       next.disabled = index === items.length - 1;
-      dock.hidden = false;
+      header.hidden = false;
       if (fromPicker) menu.focus({preventScroll: true});
       if (current !== index) window.scrollTo(0, 0);
       current = index;
@@ -986,7 +1031,9 @@ def render_html(repo):
     menu.addEventListener("click", () => setPicker(picker.hidden));
     search.addEventListener("input", () => filterList());
     search.addEventListener("keydown", event => {
-      if (event.key === "Enter") show(items.findIndex(item => !item.hidden));
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      show(items.findIndex(item => !item.hidden));
     });
     branchTrigger.addEventListener("click", () => setBranchMenu(branchMenu.hidden));
     branchMenu.addEventListener("click", event => {
@@ -1020,8 +1067,8 @@ def render_html(repo):
 </html>
 """
     page = (
-        page.replace("__INTER_LICENSE__", (inter / "LICENSE.txt").read_text(encoding="utf-8"))
-        .replace("__INTER_FONT__", font_data)
+        page.replace("__FONT_LICENSE__", (font_dir / "OFL.txt").read_text(encoding="utf-8"))
+        .replace("__FONT_DATA__", font_data)
         .replace("__BRANCH_OPTIONS__", branch_options)
         .replace("__NAV__", nav_html)
         .replace("__BODY__", body)

@@ -34,7 +34,7 @@ Leave the current branch, the index, and the working tree as they were, apart fr
 
 ## List or view checkpoints
 
-Run `list`. Show each id, title, time, and branch. Point the user to `.checkpoints/index.html` to open one checkpoint at a time. Use the floating footer arrows to step through checkpoints, or click the current checkpoint to search by name, branch, or date.
+Run `list`. Show each id, title, time, and branch. Point the user to `.checkpoints/index.html` to open one checkpoint at a time. Use the header arrows to step through checkpoints, or click the checkpoint title to search by name, branch, or date.
 
 ## Go back
 
