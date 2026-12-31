@@ -46,3 +46,11 @@ python3 scripts/checkpoint.py render
 ## Comparison
 
 The summary comparison is written by the skill. `diff` supplies the code change between two snapshots: `--name-status` and `--stat`.
+
+For full-page captures, `meta.json` can include `"viewports": {"screens/home.png": {"width": 1440, "height": 900}}`. Use the original browser viewport in CSS pixels, not the full document dimensions. The viewer centers the screen at its recorded viewport size, scaling down proportionally only when space is limited. Without viewport data it uses the image's natural width as the maximum. Scroll inside the frame to see the rest of the page. The two versions share a scroll position while the comparison handle stays in place. Rendering cannot recover content that was never captured.
+
+The viewer shows one current screenshot at a time. Use the grid icon beside the filename to open Gallery. Select a thumbnail to view it, or use the image icon to return to the last selected screen. If a filename matches a capture in `previousId`, drag the divider right to reveal the previous screenshot on the left, or left to return to the current one. With the slider focused, use the arrow keys, Home (all current), or End (all previous). Comparing screenshots does not change the active checkpoint or its notes.
+
+Below the screenshots, each notes section expands independently. Current state and the combined list of current decisions and product changes since the previous checkpoint start open. Prompts appears last and starts collapsed.
+
+Both views mark a screen **New** if its filename was absent from the immediately preceding checkpoint. The first checkpoint and checkpoints with an unavailable predecessor have no New tags. Keep filenames stable: renaming a capture counts as a new screen.

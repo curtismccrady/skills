@@ -23,18 +23,20 @@ Do this when the user says checkpoint, or asks to save one.
 2. Read the previous checkpoint's `summary.md` when `status` returns a latest id.
 3. Collect the user's prompts in this conversation since the last checkpoint. If the last checkpoint was saved in another chat, say that earlier prompts are known only from what that checkpoint stored.
 4. Describe the current state of the product in plain language: what a person can do now, and what the main screens show.
-5. If a UI is running or can be opened, capture the main screens into `.checkpoints/<id>/screens/`. Use the same file name for the same screen on every checkpoint, such as `home.png` and `cart.png`. If there is no UI, skip screenshots and say so.
+5. If a UI is available, save the main screens in `.checkpoints/<id>/screens/`. For web pages, capture the full page from the top (`fullPage: true` where supported), including content below the fold. Record the original visible viewport width and height in CSS pixels for each capture in `meta.json` under `viewports`, keyed by the same path as `screens`. Keep viewport sizes and filenames stable across checkpoints. If full-page capture isn't possible, save the visible screen and note the limitation. If there is no UI, skip screenshots and say so.
 6. Write `.checkpoints/<id>/summary.md` and `.checkpoints/<id>/meta.json` using the templates below. Take the branch name from `status` and put it on both files.
 7. Run `snapshot <id>`.
 8. If a previous checkpoint exists, run `diff` from that id to the new id, then add the comparison section to `summary.md` and to `meta.json`.
 9. Run `record <id> --title "<title>" --meta .checkpoints/<id>/meta.json`. Record rebuilds `.checkpoints/index.html` and adds this checkpoint to that page.
-10. Show the summary. On the second and later checkpoints, include the comparison with the previous one. Tell the user to open `.checkpoints/index.html` to move through checkpoints one at a time, and to search by name, branch, or date.
+10. Show the summary with the current decisions only. On the second and later checkpoints, include product and code changes since the previous checkpoint. Tell the user to open `.checkpoints/index.html` to browse checkpoints, view individual screens, or compare matching captures.
 
 Leave the current branch, the index, and the working tree as they were, apart from `.checkpoints/` and `.gitignore`.
 
 ## List or view checkpoints
 
 Run `list`. Show each id, title, time, and branch. Point the user to `.checkpoints/index.html` to open one checkpoint at a time. Use the header arrows to step through checkpoints, or click the checkpoint title to search by name, branch, or date.
+
+The viewer opens on the first current screenshot. Scroll inside a full-page screenshot to see below the fold. Use the screen arrows to step through captures, or select Gallery and choose a thumbnail. When the previous checkpoint has the same filename, drag the handle from the image's left edge to reveal the previous version. Both versions scroll together.
 
 ## Go back
 
@@ -103,6 +105,9 @@ On every later checkpoint, append:
   "decisions": ["<one line>"],
   "state": "<current state>",
   "screens": ["screens/<file>.png"],
+  "viewports": {
+    "screens/<file>.png": {"width": 1440, "height": 900}
+  },
   "previousId": "<previous id or null>",
   "since": {
     "decisions": ["<added, reversed, or unchanged>"],
@@ -111,7 +116,7 @@ On every later checkpoint, append:
 }
 ```
 
-On the first checkpoint, omit `since`.
+Use the actual viewport dimensions, not the size of the full image. Omit entries for unknown viewports. On the first checkpoint, omit `since`.
 
 ## Rules
 

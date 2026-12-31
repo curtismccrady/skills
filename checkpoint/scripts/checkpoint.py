@@ -13,6 +13,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 STORE = ".checkpoints"
 INDEX_NAME = "index.json"
@@ -368,50 +369,102 @@ def format_short_date(value):
         return value
 
 
-def code_diff_lines(repo, previous_id, checkpoint_id):
-    if not previous_id:
-        return []
-    try:
-        left = require_checkpoint(repo, previous_id)
-        right = require_checkpoint(repo, checkpoint_id)
-    except CheckpointError:
-        return []
-    stat = git(repo, ["diff", "--stat", left["commit"], right["commit"]], check=False)
-    if stat.returncode != 0:
-        return []
-    return [line.rstrip() for line in stat.stdout.splitlines() if line.strip()]
+def screen_viewport(meta, name):
+    viewports = meta.get("viewports")
+    if isinstance(viewports, dict):
+        viewport = viewports.get("screens/" + name)
+        if isinstance(viewport, dict):
+            width, height = viewport.get("width"), viewport.get("height")
+            if type(width) is int and type(height) is int and width > 0 and height > 0:
+                return width, height
+    return None
 
 
-def screen_gallery(checkpoint_id, names):
+def screen_viewer(checkpoint_id, names, previous_id, previous_names, meta, previous_meta):
     if not names:
         return "<p class=\"empty\">No screenshots for this checkpoint.</p>"
-    figures = []
+
+    thumbnails = []
     for name in names:
-        src = "{}/screens/{}".format(checkpoint_id, name)
-        figures.append(
-            "<figure><img src=\"{}\" alt=\"{}\"><figcaption>{}</figcaption></figure>".format(
-                esc(src), esc(name), esc(name)
-            )
+        path = "screens/" + quote(name)
+        viewport = screen_viewport(meta, name)
+        sizing = ""
+        if viewport:
+            width, height = viewport
+            sizing = f"--viewport-width: {width}px; --viewport-ratio: {width / height};"
+        previous = ""
+        badge = ""
+        if previous_id and previous_names is not None:
+            if name in previous_names:
+                previous = f"{previous_id}/{path}"
+                previous_viewport = screen_viewport(previous_meta, name)
+                if previous_viewport:
+                    sizing += f"--previous-width: {previous_viewport[0]}px;"
+            else:
+                badge = '<span class="screen-new">New</span>'
+        thumbnails.append(
+            f'<button type="button" class="thumbnail" data-previous="{esc(previous)}" style="{sizing}">'
+            f'<img loading="lazy" src="{esc(checkpoint_id)}/{path}" alt="">'
+            f'<span class="screen-label"><span class="screen-name">{esc(Path(name).stem)}</span>{badge}</span></button>'
         )
-    return "<div class=\"screens\">{}</div>".format("".join(figures))
-
-
-def screen_compare(previous_id, previous_names, current_id, current_names):
-    shared = [name for name in current_names if name in previous_names]
-    if not shared:
-        return ""
-    rows = []
-    for name in shared:
-        rows.append(
-            "<div class=\"pair\">"
-            "<figure><img src=\"{}/{}\" alt=\"{} at {}\"><figcaption>{} · {}</figcaption></figure>"
-            "<figure><img src=\"{}/{}\" alt=\"{} at {}\"><figcaption>{} · {}</figcaption></figure>"
-            "</div>".format(
-                esc(previous_id), esc("screens/" + name), esc(name), esc(previous_id), esc(previous_id), esc(name),
-                esc(current_id), esc("screens/" + name), esc(name), esc(current_id), esc(current_id), esc(name),
-            )
-        )
-    return "<div class=\"compare\">{}</div>".format("".join(rows))
+    single = " hidden" if len(names) == 1 else ""
+    return f"""
+        <div class="screen-viewer">
+          <div class="screen-position">
+            <div class="screen-steps"{single}>
+              <button type="button" class="screen-back" aria-label="Previous screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+              </button>
+              <button type="button" class="screen-forward" aria-label="Next screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+            <span class="screen-caption" aria-live="polite" aria-atomic="true">
+              <span class="screen-count"{single}></span>
+            </span>
+            <div class="screen-modes" role="group" aria-label="Screen view"{single}>
+              <button type="button" class="single-view" aria-label="Single image" title="Single image" aria-pressed="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3"/>
+                  <circle cx="9" cy="9" r="1.75"/><path d="m4 19 5-5 3 3 5-6 4 4"/>
+                </svg>
+              </button>
+              <button type="button" class="gallery-toggle" aria-label="Gallery" title="Gallery" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="screen-mat">
+            <div class="screen-frame">
+              <div class="screen-scroll" role="region" tabindex="0">
+                <div class="screen-stack">
+                  <img class="screen-preview" alt="">
+                  <div class="previous-layer" hidden><img class="previous-screen" alt=""></div>
+                  <input class="reveal" type="range" min="0" max="100" value="0" step="0.1" hidden
+                         aria-label="Reveal previous screenshot from checkpoint {esc(previous_id)}">
+                </div>
+              </div>
+              <div class="comparison" hidden>
+                <div class="version-labels" aria-hidden="true">
+                  <span>Previous · {esc(previous_id)}</span>
+                  <span>Current · {esc(checkpoint_id)}</span>
+                </div>
+                <div class="divider" aria-hidden="true">
+                  <span class="divider-line"></span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                       stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m9 7-5 5 5 5m6-10 5 5-5 5"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="screens" hidden>{"".join(thumbnails)}</div>
+        </div>
+    """
 
 
 def render_html(repo):
@@ -449,63 +502,39 @@ def render_html(repo):
             )
         )
 
-        since = meta.get("since") or {}
-        comparison = ""
-        if previous_id:
-            comparison = """
-            <section class="block">
-              <h3>Since checkpoint {previous}</h3>
-              {pairs}
-              <div class="split">
-                <div>
-                  <h4>Decisions</h4>
-                  {decisions}
-                </div>
-                <div>
-                  <h4>Product</h4>
-                  {product}
-                </div>
-              </div>
-              <h4>Code</h4>
-              {code}
-            </section>
-            """.format(
-                previous=esc(previous_id),
-                pairs=screen_compare(previous_id, screens.get(previous_id) or [], checkpoint_id, screens[checkpoint_id]),
-                decisions=list_items(since.get("decisions")),
-                product=list_items(since.get("product")),
-                code="<pre>{}</pre>".format(esc("\n".join(code_diff_lines(repo, previous_id, checkpoint_id)) or "No code change recorded.")),
-            )
+        decisions = meta.get("decisions") or []
+        changes = (meta.get("since") or {}).get("product") if previous_id else None
+        notes = dict.fromkeys(str(item).strip() for item in decisions + (changes or []))
 
         sections.append(
             """
             <article class="checkpoint" id="{id}" aria-labelledby="current-title" hidden>
-              <section class="block" aria-label="Screens">
+              <section aria-label="Screens">
                 {screens}
               </section>
-              <section class="block">
-                <h3>Current state</h3>
-                <p>{state}</p>
-              </section>
-              <div class="split">
-                <section class="block">
-                  <h3>Decisions</h3>
+              <div class="checkpoint-notes">
+                <details open>
+                  <summary>Current state</summary>
+                  <p>{state}</p>
+                </details>
+                <details open>
+                  <summary>{decisions_title}</summary>
                   {decisions}
-                </section>
-                <section class="block">
-                  <h3>Prompts</h3>
+                </details>
+                <details>
+                  <summary>Prompts</summary>
                   {prompts}
-                </section>
+                </details>
               </div>
-              {comparison}
             </article>
             """.format(
                 id=esc(checkpoint_id),
-                screens=screen_gallery(checkpoint_id, screens[checkpoint_id]),
+                screens=screen_viewer(checkpoint_id, screens[checkpoint_id], previous_id,
+                                      screens.get(previous_id), meta, metas.get(previous_id, {})),
                 state=esc(meta.get("state") or "No state recorded."),
-                decisions=list_items(meta.get("decisions")),
+                decisions_title="Decisions and changes" if changes else "Decisions",
+                decisions=list_items(notes),
                 prompts=list_items(meta.get("prompts")),
-                comparison=comparison,
             )
         )
 
@@ -571,20 +600,19 @@ def render_html(repo):
     .stage > .empty { padding-top: var(--gutter); }
     .dock {
       position: relative;
-      flex: 0 1 max-content;
-      max-width: 420px;
+      justify-self: start;
+      max-width: min(420px, 100%);
       min-width: 0;
-      margin-inline-end: auto;
       font-size: 14px;
       line-height: 1.35;
     }
-    .bar, .info, .mobile-info, .picker {
+    .bar, .screen-position, .mobile-info, .picker {
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: 999px;
       box-shadow: 0 12px 36px rgba(50, 37, 18, .16), 0 2px 6px rgba(50, 37, 18, .08);
     }
-    .bar, .info { height: var(--pill-height); }
+    .bar, .screen-position { height: var(--pill-height); }
     .bar {
       --step: 44px;
       display: grid;
@@ -593,13 +621,13 @@ def render_html(repo):
       gap: 6px;
       padding: 8px;
     }
-    .dock button {
+    .dock button, .screen-position button {
       border: 0;
       background: transparent;
       color: inherit;
       cursor: pointer;
     }
-    .dock svg {
+    .dock svg, .screen-position svg {
       flex: none;
       width: 18px;
       height: 18px;
@@ -616,7 +644,7 @@ def render_html(repo):
       background: var(--tint);
       border-radius: 50%;
     }
-    .step svg { width: 22px; height: 22px; }
+    .step svg, .screen-steps svg { width: 22px; height: 22px; }
     .step:disabled { opacity: .38; cursor: default; }
     .current {
       display: flex;
@@ -669,7 +697,8 @@ def render_html(repo):
       padding: 0 10px;
     }
     .picker input::placeholder { color: var(--muted); }
-    .checkpoint-header :focus-visible {
+    .checkpoint-header :focus-visible, .screen-viewer button:focus-visible,
+    .checkpoint-notes summary:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
@@ -705,16 +734,14 @@ def render_html(repo):
       background: var(--tint);
       font-weight: 600;
     }
-    h1, h3, h4 {
+    h1, .checkpoint-notes summary {
       font-weight: 600;
       line-height: 1.15;
       margin: 0;
     }
-    h1 { font-size: 16px; letter-spacing: -0.02em; }
-    h3 { font-size: 22px; margin-bottom: 12px; }
-    h4 { font-size: 16px; margin: 16px 0 8px; }
+    h1 { font-size: 14px; letter-spacing: -0.02em; }
     p { margin: 0; }
-    .meta, .empty, figcaption, #current-id { color: var(--muted); }
+    .meta, .empty, #current-id { color: var(--muted); }
     input, button { font: inherit; }
     .nav-list {
       overflow: auto;
@@ -755,18 +782,18 @@ def render_html(repo):
       .dock button:enabled:hover { background: var(--tint); }
       .dock .step:enabled:hover { background: #e1d7c7; }
     }
-    .checkpoint {
+    .checkpoint, .screen-viewer {
       scroll-margin-top: calc(var(--menu-top) + 16px);
       overflow-wrap: anywhere;
     }
-    .checkpoint > .block:first-child { margin-top: 0; }
     .checkpoint-header {
       position: sticky;
       top: 0;
       z-index: 10;
       padding-block: var(--header-inset) 20px;
       pointer-events: none;
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 20px;
       font-size: 14px;
@@ -796,13 +823,14 @@ def render_html(repo):
     }
     .info {
       display: flex;
-      flex: none;
+      grid-column: 2;
+      min-width: 0;
       align-items: center;
       justify-content: center;
       gap: 16px;
-      max-width: 46%;
+      max-width: min(32vw, 420px);
       color: var(--muted);
-      padding: 0 22px;
+      text-shadow: 0 0 4px var(--card), 0 0 8px var(--card);
     }
     .mobile-info {
       display: none;
@@ -829,58 +857,349 @@ def render_html(repo):
       box-shadow: 0 8px 24px rgba(50, 37, 18, .12);
     }
     .details p { margin-top: 4px; color: var(--muted); }
-    .block { margin-top: 28px; }
-    .screens, .pair {
+    .screen-position, .screen-steps, .screen-modes {
+      display: flex;
+      align-items: center;
+    }
+    .screen-position {
+      --step: 44px;
+      justify-self: end;
+      max-width: min(420px, 100%);
+      min-width: 0;
+      gap: 12px;
+      padding: 8px;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .screen-position:has(.screen-steps[hidden]) { padding-inline-start: 22px; }
+    .screen-position:has(.screen-modes[hidden]) { padding-inline-end: 22px; }
+    .screen-caption {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .screen-caption .screen-label { min-width: 0; }
+    .screen-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .screen-new {
+      flex: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e0ede3;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .screen-caption .screen-name {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .screen-steps { gap: 6px; }
+    .screen-count {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+      white-space: pre;
+      color: var(--muted);
+    }
+    .screen-viewer button {
+      padding: 0;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      cursor: pointer;
+    }
+    .screen-position button {
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border-radius: 999px;
+    }
+    .screen-steps button {
+      width: var(--step);
+      height: var(--step);
+      color: var(--ink);
+      background: var(--tint);
+    }
+    .screen-steps button:disabled { opacity: .38; cursor: default; }
+    .screen-modes {
+      margin-inline-start: auto;
+      padding: 3px;
+      background: var(--tint);
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .screen-modes button {
+      width: var(--step);
+      height: calc(var(--step) - 6px);
+    }
+    .screen-modes button[aria-pressed="true"] {
+      background: var(--card);
+      color: var(--accent);
+      box-shadow: 0 1px 4px rgba(50, 37, 18, .16);
+      cursor: default;
+    }
+    .screens {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
       gap: 16px;
     }
-    .pair {
-      grid-template-columns: 1fr 1fr;
-      margin-bottom: 16px;
+    .screen-viewer .thumbnail {
+      align-self: start;
+      border-radius: 12px;
+      text-align: start;
+      color: var(--muted);
+      font-size: 13px;
     }
-    figure { margin: 0; }
-    img {
+    .thumbnail .screen-label { margin-top: 8px; }
+    .thumbnail img {
       display: block;
       width: 100%;
-      height: auto;
+      aspect-ratio: var(--viewport-ratio, auto);
+      max-height: 360px;
+      object-fit: cover;
+      object-position: center top;
       background: #ece6db;
       border: 1px solid var(--line);
       border-radius: 12px;
     }
-    figcaption { margin-top: 8px; font-size: 13px; }
-    .split {
+    .screen-mat {
+      --mat-padding: clamp(12px, 2vw, 24px);
+      --mat-color: #f1ece3;
+      padding: var(--mat-padding);
+      border-radius: 20px;
+      background: var(--mat-color);
+    }
+    .screen-frame {
+      --limit: max(280px, 100dvh - var(--menu-top) - 100px - 2 * var(--mat-padding));
+      --split: 0%;
+      position: relative;
+      width: min(var(--image-width, 100%), var(--viewport-width, 100%),
+                 calc(var(--limit) * var(--viewport-ratio, 100)));
+      max-width: 100%;
+      margin: auto;
+      container-type: inline-size;
+    }
+    .screen-scroll {
+      max-height: min(var(--limit), calc(100cqw / var(--viewport-ratio, .01)));
+      overflow: auto;
+      scrollbar-width: none;
+      overflow-anchor: none;
+      border-radius: 12px;
+    }
+    /* Keep the full range hit target in the native scroll area, including both edges. */
+    .screen-frame:has(.reveal:not([hidden])) .screen-scroll {
+      margin-inline: -22px;
+      padding-inline: 22px;
+    }
+    .screen-scroll::-webkit-scrollbar { display: none; }
+    .screen-frame::before {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      right: 5px;
+      top: var(--scroll-top, 0px);
+      height: var(--scroll-size, 0px);
+      width: 4px;
+      border-radius: 4px;
+      background: rgba(29, 25, 20, .4);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, .45);
+      pointer-events: none;
+    }
+    .screen-frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: 0 0 0 5px var(--mat-color);
+      pointer-events: none;
+    }
+    .screen-frame:has(.screen-scroll:focus-visible)::after { border-color: var(--accent); }
+    .screen-scroll:focus-visible { outline: none; }
+    .screen-stack {
+      position: relative;
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .screen-stack, .previous-layer {
+      background: repeating-linear-gradient(135deg, var(--tint) 0 6px, #e5ddcf 6px 7px);
+    }
+    .screen-preview, .previous-layer {
+      grid-area: 1 / 1;
+      min-width: 0;
+    }
+    .screen-stack img {
+      width: 100%;
+      align-self: start;
+      display: block;
+      user-select: none;
+    }
+    .previous-layer {
+      clip-path: inset(0 calc(100% - var(--split)) 0 0);
+    }
+    .screen-stack .previous-screen {
+      width: auto;
+      max-width: min(100%, var(--previous-width, 100%));
+      margin-inline: auto;
+    }
+    .comparison {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      user-select: none;
+      pointer-events: none;
+    }
+    .version-labels {
+      position: absolute;
+      inset: auto 0 12px;
+      display: grid;
+      grid-template-columns: var(--split) minmax(0, 1fr);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: white;
+      white-space: nowrap;
+    }
+    .version-labels span {
+      justify-self: start;
+      margin-inline: 12px;
+      padding: 4px 10px;
+      background: rgba(29, 25, 20, .82);
+      border: 1px solid rgba(255, 255, 255, .25);
+      border-radius: 999px;
+    }
+    .version-labels span:last-child { justify-self: end; }
+    /* Extend the native range by half a thumb on each side so it tracks the image edges. */
+    .reveal {
+      appearance: none;
+      position: absolute;
+      inset: 0 -22px;
+      width: calc(100% + 44px);
+      height: 100%;
+      margin: 0;
+      background: transparent;
+      outline: none;
+      cursor: ew-resize;
+      touch-action: pan-y pinch-zoom;
+    }
+    .reveal::-webkit-slider-thumb { appearance: none; width: 44px; height: 44px; background: transparent; }
+    .reveal::-moz-range-thumb { width: 44px; height: 44px; border: none; background: transparent; }
+    .reveal::-moz-range-track { background: transparent; }
+    .divider {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .divider-line {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: 12px;
+    }
+    .comparison.is-split .divider-line::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 var(--split);
+      transform: translateX(-50%);
+      width: 2px;
+      background: white;
+      box-shadow: 0 0 0 1px rgba(29, 25, 20, .18), 0 0 8px rgba(0, 0, 0, .28);
+    }
+    .divider svg {
+      position: absolute;
+      top: 50%;
+      left: var(--split);
+      transform: translate(-50%, -50%);
+      width: 44px;
+      height: 44px;
+      padding: 8px;
+      background: var(--accent);
+      color: white;
+      border: 2px solid var(--card);
+      border-radius: 50%;
+      box-shadow: 0 2px 5px rgba(29, 25, 20, .2), 0 6px 18px rgba(29, 25, 20, .18);
+    }
+    .screen-frame:has(.reveal:focus-visible) .divider svg { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .screen-frame:has(.reveal:active) .divider svg { background: var(--ink); }
+    @media (hover: hover) {
+      .screen-frame:has(.reveal:hover:not(:active)) .divider svg { background: #325b4c; }
+      .screen-modes button[aria-pressed="false"]:hover,
+      .screen-steps button:enabled:hover { background: #e1d7c7; }
+      .thumbnail:hover img { border-color: var(--accent); }
+    }
+    .checkpoint-notes {
+      max-width: 1000px;
+      margin: 16px auto 0;
+    }
+    .checkpoint-notes p, .checkpoint-notes ul { color: var(--muted); }
+    .checkpoint-notes details + details { border-top: 1px solid var(--line); }
+    .checkpoint-notes details[open] { padding-bottom: 20px; }
+    .checkpoint-notes summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 4px 18px 0;
+      scroll-margin-top: calc(var(--menu-top) + 16px);
+      font-size: 16px;
+      list-style: none;
+      cursor: pointer;
+    }
+    .checkpoint-notes details[open] summary { padding-bottom: 10px; }
+    .checkpoint-notes summary::-webkit-details-marker { display: none; }
+    .checkpoint-notes summary::after {
+      content: "";
+      flex: none;
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
+      transform: translateY(-2px) rotate(45deg);
+    }
+    .checkpoint-notes details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+    @media (hover: hover) {
+      .checkpoint-notes summary:hover { color: var(--accent); }
     }
     ul { margin: 0; padding-left: 1.1rem; }
     li + li { margin-top: 6px; }
-    pre {
-      margin: 0;
-      padding: 14px 16px;
-      overflow: auto;
-      background: var(--tint);
-      border-radius: 12px;
-      font-family: inherit;
-      font-size: 13px;
-      line-height: 1.45;
-      font-variant-numeric: tabular-nums;
-      font-variant-ligatures: none;
-    }
     [hidden] { display: none !important; }
     @media (max-width: 860px) {
       :root { --gutter: 16px; --pill-height: 54px; }
       .checkpoint-header { gap: 12px; padding-bottom: 16px; }
       .bar { --step: 40px; padding: 6px; gap: 4px; }
       .current { min-height: 40px; padding-inline: 12px 16px; }
-      .info { padding-inline: 16px; gap: 12px; }
+      .info { gap: 12px; }
+      .screen-position { --step: 40px; padding: 6px; gap: 8px; }
+      .screen-steps { gap: 3px; }
       .picker input { font-size: 16px; }
-      .split, .pair { grid-template-columns: 1fr; }
+    }
+    @media (min-width: 701px) and (max-width: 1080px) {
+      .info { max-width: 230px; }
+      .screen-position { --step: 36px; gap: 6px; }
+      .screen-steps { gap: 3px; }
+    }
+    @media (min-width: 701px) and (max-width: 960px) {
+      .info { flex-direction: column; gap: 2px; max-width: 160px; }
+      .branch { max-width: 100%; }
     }
     @media (max-width: 700px) {
+      .checkpoint-header { grid-template-columns: minmax(0, 1fr) auto; }
       .info { display: none; }
       .mobile-info { display: grid; }
+      .screen-position { margin: 0 auto 14px; }
+      .screen-frame { --limit: max(240px, 100dvh - var(--menu-top) - 128px - 2 * var(--mat-padding)); }
+      .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    }
+    @media (max-width: 365px), (min-width: 701px) and (max-width: 850px) {
+      .screen-caption .screen-label { flex-direction: column; gap: 0; }
+      .screen-caption .screen-name { max-width: 100%; }
+      .screen-caption .screen-new { padding: 0 4px; }
     }
   </style>
 </head>
@@ -996,12 +1315,167 @@ def render_html(repo):
       }
     }
 
+    function setupScreens(viewer) {
+      const gallery = viewer.querySelector(".screens");
+      const thumbnails = Array.from(gallery.children);
+      const preview = viewer.querySelector(".screen-preview");
+      const steps = viewer.querySelector(".screen-steps");
+      const back = viewer.querySelector(".screen-back");
+      const forward = viewer.querySelector(".screen-forward");
+      const count = viewer.querySelector(".screen-count");
+      const caption = viewer.querySelector(".screen-caption");
+      const position = viewer.querySelector(".screen-position");
+      const singleView = viewer.querySelector(".single-view");
+      const galleryView = viewer.querySelector(".gallery-toggle");
+      const mat = viewer.querySelector(".screen-mat");
+      const frame = viewer.querySelector(".screen-frame");
+      const scroller = viewer.querySelector(".screen-scroll");
+      const comparison = viewer.querySelector(".comparison");
+      const previousLayer = viewer.querySelector(".previous-layer");
+      const previous = viewer.querySelector(".previous-screen");
+      const reveal = viewer.querySelector(".reveal");
+      const [beforeLabel, afterLabel] = viewer.querySelectorAll(".version-labels span");
+      let selected = 0;
+      let pendingTouch = null;
+
+      function updateScroll() {
+        const height = scroller.clientHeight;
+        const range = scroller.scrollHeight - height;
+        const track = height - 20;
+        const size = range > 1 ? Math.max(20, track * height / scroller.scrollHeight) : 0;
+        const progress = range > 1 ? Math.min(1, Math.max(0, scroller.scrollTop / range)) : 0;
+        frame.style.setProperty("--scroll-size", size + "px");
+        frame.style.setProperty("--scroll-top", (10 + (track - size) * progress) + "px");
+        scroller.tabIndex = range > 1 ? 0 : -1;
+      }
+      scroller.addEventListener("scroll", updateScroll);
+      const scrollObserver = new ResizeObserver(updateScroll);
+      scrollObserver.observe(scroller);
+      scrollObserver.observe(viewer.querySelector(".screen-stack"));
+
+      function updateReveal() {
+        const percent = pendingTouch ? pendingTouch.value : reveal.valueAsNumber;
+        const width = frame.clientWidth;
+        const split = width * percent / 100;
+        frame.style.setProperty("--split", percent + "%");
+        previousLayer.hidden = comparison.hidden || !percent;
+        comparison.classList.toggle("is-split", percent > 0 && percent < 100);
+        beforeLabel.hidden = split < 124;
+        afterLabel.hidden = !percent || width - split < 124;
+        reveal.setAttribute("aria-valuetext", percent + "% previous, " + Number((100 - percent).toFixed(1)) + "% current");
+      }
+      // Native ranges jump on touch-down, before the browser recognizes a vertical scroll.
+      reveal.addEventListener("pointerdown", event => {
+        if (event.pointerType === "touch" && event.isPrimary) {
+          pendingTouch = {x: event.clientX, y: event.clientY, value: reveal.valueAsNumber};
+        }
+      });
+      reveal.addEventListener("pointermove", event => {
+        if (!pendingTouch || !event.isPrimary) return;
+        const dx = Math.abs(event.clientX - pendingTouch.x);
+        if (dx > 6 && dx > Math.abs(event.clientY - pendingTouch.y)) pendingTouch = null;
+      });
+      reveal.addEventListener("pointercancel", () => {
+        if (pendingTouch) reveal.value = pendingTouch.value;
+        pendingTouch = null;
+      });
+      reveal.addEventListener("pointerup", () => {
+        pendingTouch = null;
+        updateReveal();
+      });
+      reveal.addEventListener("input", updateReveal);
+      new ResizeObserver(updateReveal).observe(frame);
+      preview.addEventListener("load", () => {
+        frame.style.setProperty("--image-width", preview.naturalWidth + "px");
+      });
+      previous.addEventListener("error", () => {
+        previousLayer.hidden = reveal.hidden = comparison.hidden = true;
+      });
+
+      function setGallery(open) {
+        mat.hidden = open;
+        gallery.hidden = !open;
+        steps.hidden = open || thumbnails.length === 1;
+        singleView.setAttribute("aria-pressed", String(!open));
+        galleryView.setAttribute("aria-pressed", String(open));
+      }
+
+      function display(index) {
+        const thumbnail = thumbnails[index];
+        if (!thumbnail) return;
+        selected = index;
+        const label = thumbnail.querySelector(".screen-label");
+        const screenName = label.querySelector(".screen-name").textContent;
+        for (const property of ["--viewport-width", "--viewport-ratio", "--previous-width"]) {
+          frame.style.setProperty(property, thumbnail.style.getPropertyValue(property));
+        }
+        preview.src = thumbnail.querySelector("img").src;
+        preview.alt = screenName + " at checkpoint " + viewer.closest("article").id;
+        scroller.setAttribute("aria-label", preview.alt);
+        setGallery(false);
+        scroller.scrollTop = 0;
+        reveal.hidden = comparison.hidden = !thumbnail.dataset.previous;
+        reveal.value = 0;
+        if (!comparison.hidden) {
+          previous.src = thumbnail.dataset.previous;
+        }
+        updateReveal();
+        back.disabled = index === 0;
+        forward.disabled = index === thumbnails.length - 1;
+        count.textContent = (index + 1) + " / " + thumbnails.length + " · ";
+        caption.replaceChildren(count, label.cloneNode(true));
+        caption.title = screenName;
+      }
+
+      back.addEventListener("click", () => display(selected - 1));
+      forward.addEventListener("click", () => display(selected + 1));
+      singleView.addEventListener("click", () => {
+        if (gallery.hidden) return;
+        display(selected);
+        viewer.scrollIntoView({block: "start"});
+      });
+      galleryView.addEventListener("click", () => {
+        if (!gallery.hidden) return;
+        setGallery(true);
+        caption.textContent = thumbnails.length + " screens";
+        caption.removeAttribute("title");
+        viewer.scrollIntoView({block: "start"});
+      });
+      thumbnails.forEach((thumbnail, index) => {
+        thumbnail.addEventListener("click", () => {
+          display(index);
+          singleView.focus({preventScroll: true});
+          viewer.scrollIntoView({block: "start"});
+        });
+      });
+      return {position, viewer, reset: () => display(0)};
+    }
+
+    const screenViews = articles.map(article => {
+      const viewer = article.querySelector(".screen-viewer");
+      return viewer && setupScreens(viewer);
+    });
+
+    // Keep the screen controls above the image when the header is too narrow.
+    const wideHeader = matchMedia("(min-width: 701px)");
+    function placeScreenControls() {
+      const controls = screenViews[current];
+      if (controls && wideHeader.matches) header.append(controls.position);
+      else if (controls) controls.viewer.prepend(controls.position);
+    }
+    wideHeader.addEventListener("change", placeScreenControls);
+
     function show(index) {
       if (!items[index]) return;
       const fromPicker = !picker.hidden;
       setPicker(false);
       const {checkpoint, name, branch, when} = items[index].dataset;
       articles.forEach(article => { article.hidden = article.id !== checkpoint; });
+      if (current !== index) {
+        const outgoing = screenViews[current];
+        if (outgoing) outgoing.viewer.prepend(outgoing.position);
+        if (screenViews[index]) screenViews[index].reset();
+      }
       if (current >= 0) items[current].removeAttribute("aria-current");
       items[index].setAttribute("aria-current", "true");
       document.getElementById("current-id").textContent = checkpoint + " · ";
@@ -1017,6 +1491,7 @@ def render_html(repo):
       if (fromPicker) menu.focus({preventScroll: true});
       if (current !== index) window.scrollTo(0, 0);
       current = index;
+      placeScreenControls();
       if (location.hash !== "#" + checkpoint) history.replaceState(null, "", "#" + checkpoint);
     }
 
