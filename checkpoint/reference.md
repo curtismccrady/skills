@@ -37,7 +37,7 @@ python3 scripts/checkpoint.py render
 
 `init` creates `.checkpoints/` and adds `.checkpoints/` to `.gitignore` when it is missing.
 
-`record` writes the current branch onto the checkpoint and rebuilds `index.html`. That page shows one checkpoint at a time. The header stays visible as you scroll. Click the checkpoint title to search by name, branch, or date and filter by branch, or use the Previous and Next arrows beside it. Choose a result to switch checkpoints, or press Escape to dismiss the picker. `render` rebuilds the same page without adding a checkpoint.
+`record` writes the current branch onto the checkpoint and rebuilds `index.html`. That page shows one checkpoint at a time. The header stays visible as you scroll. Click the checkpoint number, branch, and timestamp to open the picker. Search by name, branch, or date and filter by branch, or use the Previous and Next arrows beside it. Choose a result to switch checkpoints, or press Escape to dismiss the picker. `render` rebuilds the same page without adding a checkpoint.
 
 `snapshot` records the working tree, including untracked files, and does not move `HEAD`.
 

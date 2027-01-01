@@ -339,12 +339,13 @@ def list_items(values):
     return "<ul>{}</ul>".format("".join("<li>{}</li>".format(esc(item)) for item in items))
 
 
-def format_when(value):
+def format_when(value, compact=False):
     if not value:
         return ""
     try:
         stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return stamp.astimezone().strftime("%b %-d, %Y · %-I:%M %p")
+        pattern = "%b %-d, %-I:%M %p" if compact else "%b %-d, %Y · %-I:%M %p"
+        return stamp.astimezone().strftime(pattern)
     except ValueError:
         return value
 
@@ -489,7 +490,7 @@ def render_html(repo):
         short_date = format_short_date(entry.get("createdAt"))
         nav.append(
             "<button type=\"button\" class=\"nav-item\" data-checkpoint=\"{id}\" data-name=\"{name}\" "
-            "data-branch=\"{branch}\" data-date=\"{date}\" data-when=\"{when}\">"
+            "data-branch=\"{branch}\" data-date=\"{date}\" data-when=\"{when}\" data-short-when=\"{short_when}\">"
             "<span class=\"nav-title\">{name}</span>"
             "<span class=\"nav-meta\">{id} · {branch} · {short_date}</span>"
             "</button>".format(
@@ -499,6 +500,7 @@ def render_html(repo):
                 date=esc(date),
                 short_date=esc(short_date),
                 when=esc(when),
+                short_when=esc(format_when(entry.get("createdAt"), compact=True)),
             )
         )
 
@@ -584,7 +586,8 @@ def render_html(repo):
       --tint: #efe8dc;
       --gutter: 28px;
       --header-inset: max(16px, env(safe-area-inset-top));
-      --pill-height: 62px;
+      --pill-height: 50px;
+      --step: 36px;
       --menu-top: calc(var(--header-inset) + var(--pill-height) + 8px);
     }
     * { box-sizing: border-box; }
@@ -601,25 +604,26 @@ def render_html(repo):
     .dock {
       position: relative;
       justify-self: start;
-      max-width: min(420px, 100%);
+      max-width: min(500px, 100%);
       min-width: 0;
       font-size: 14px;
       line-height: 1.35;
     }
-    .bar, .screen-position, .mobile-info, .picker {
+    .bar, .screen-position, .picker {
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: 999px;
       box-shadow: 0 12px 36px rgba(50, 37, 18, .16), 0 2px 6px rgba(50, 37, 18, .08);
     }
-    .bar, .screen-position { height: var(--pill-height); }
+    .bar, .screen-position {
+      height: var(--pill-height);
+      padding: 6px;
+    }
     .bar {
-      --step: 44px;
       display: grid;
       grid-template-columns: repeat(2, var(--step)) minmax(0, 1fr);
       align-items: center;
-      gap: 6px;
-      padding: 8px;
+      gap: 4px;
     }
     .dock button, .screen-position button {
       border: 0;
@@ -644,21 +648,43 @@ def render_html(repo):
       background: var(--tint);
       border-radius: 50%;
     }
-    .step svg, .screen-steps svg { width: 22px; height: 22px; }
     .step:disabled { opacity: .38; cursor: default; }
     .current {
       display: flex;
       width: fit-content;
-      max-width: min(100%, 302px);
-      min-height: 44px;
+      max-width: 100%;
+      min-height: var(--step);
       align-items: center;
       text-align: start;
       gap: 8px;
-      padding: 5px 20px 5px 14px;
+      padding: 5px 12px 5px 8px;
       border-radius: 999px;
       letter-spacing: inherit;
     }
-    #current-title, .select-value {
+    #current-title {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      min-width: 0;
+    }
+    .current-branch {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      color: var(--accent);
+    }
+    .current-branch svg { width: 15px; height: 15px; }
+    #current-when {
+      font-weight: 400;
+      letter-spacing: normal;
+    }
+    #current-id::after, #current-when:not(:empty)::before, .screen-count::after {
+      content: "·";
+      margin-inline: 8px;
+      font-weight: 600;
+    }
+    #current-branch, .select-value {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -669,7 +695,7 @@ def render_html(repo):
       font-variant-numeric: tabular-nums;
       color: var(--muted);
     }
-    .current[aria-expanded="true"] svg { transform: rotate(180deg); }
+    .current[aria-expanded="true"] > svg { transform: rotate(180deg); }
     .picker {
       border-radius: 22px;
       position: absolute;
@@ -793,87 +819,28 @@ def render_html(repo):
       padding-block: var(--header-inset) 20px;
       pointer-events: none;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: center;
       gap: 20px;
       font-size: 14px;
       white-space: nowrap;
     }
     .checkpoint-header > * { pointer-events: auto; }
-    .branch span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .info svg, .mobile-info svg {
-      flex: none;
-      width: 16px;
-      height: 16px;
-      fill: none;
-      stroke: currentColor;
-      stroke-linecap: round;
-      stroke-width: 1.8;
-    }
-    .branch {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-      font-weight: 600;
-      color: var(--accent);
-    }
-    .info {
-      display: flex;
-      grid-column: 2;
-      min-width: 0;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-      max-width: min(32vw, 420px);
-      color: var(--muted);
-      text-shadow: 0 0 4px var(--card), 0 0 8px var(--card);
-    }
-    .mobile-info {
-      display: none;
-      flex: none;
-      place-items: center;
-      width: var(--pill-height);
-      height: var(--pill-height);
-      color: var(--muted);
-      cursor: pointer;
-    }
-    .mobile-info svg { width: 20px; height: 20px; }
-    .details {
-      inset: var(--menu-top) var(--gutter) auto auto;
-      margin: 0;
-      max-width: min(420px, 100% - 2 * var(--gutter));
-      max-height: calc(100dvh - var(--menu-top) - 12px);
-      overflow-wrap: anywhere;
-      padding: 14px 18px;
-      white-space: normal;
-      color: var(--ink);
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      box-shadow: 0 8px 24px rgba(50, 37, 18, .12);
-    }
-    .details p { margin-top: 4px; color: var(--muted); }
     .screen-position, .screen-steps, .screen-modes {
       display: flex;
       align-items: center;
     }
     .screen-position {
-      --step: 44px;
       justify-self: end;
       max-width: min(420px, 100%);
       min-width: 0;
-      gap: 12px;
-      padding: 8px;
+      gap: 8px;
       white-space: nowrap;
       font-size: 14px;
       font-weight: 500;
     }
-    .screen-position:has(.screen-steps[hidden]) { padding-inline-start: 22px; }
-    .screen-position:has(.screen-modes[hidden]) { padding-inline-end: 22px; }
+    .screen-position:has(.screen-steps[hidden]) { padding-inline-start: 16px; }
+    .screen-position:has(.screen-modes[hidden]) { padding-inline-end: 16px; }
     .screen-caption {
       display: flex;
       align-items: center;
@@ -900,11 +867,10 @@ def render_html(repo):
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-    .screen-steps { gap: 6px; }
+    .screen-steps { gap: 4px; }
     .screen-count {
       flex: none;
       font-variant-numeric: tabular-nums;
-      white-space: pre;
       color: var(--muted);
     }
     .screen-viewer button {
@@ -946,7 +912,7 @@ def render_html(repo):
     }
     .screens {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(232px, 100%), 1fr));
       gap: 16px;
     }
     .screen-viewer .thumbnail {
@@ -968,7 +934,7 @@ def render_html(repo):
       border: 1px solid var(--line);
       border-radius: 12px;
     }
-    .screen-mat {
+    .screen-mat, .screens {
       --mat-padding: clamp(12px, 2vw, 24px);
       --mat-color: #f1ece3;
       padding: var(--mat-padding);
@@ -1136,6 +1102,7 @@ def render_html(repo):
     .checkpoint-notes {
       max-width: 1000px;
       margin: 16px auto 0;
+      font-size: 14px;
     }
     .checkpoint-notes p, .checkpoint-notes ul { color: var(--muted); }
     .checkpoint-notes details + details { border-top: 1px solid var(--line); }
@@ -1147,7 +1114,6 @@ def render_html(repo):
       gap: 16px;
       padding: 18px 4px 18px 0;
       scroll-margin-top: calc(var(--menu-top) + 16px);
-      font-size: 16px;
       list-style: none;
       cursor: pointer;
     }
@@ -1156,10 +1122,10 @@ def render_html(repo):
     .checkpoint-notes summary::after {
       content: "";
       flex: none;
-      width: 9px;
-      height: 9px;
-      border-right: 2px solid var(--muted);
-      border-bottom: 2px solid var(--muted);
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid var(--muted);
+      border-bottom: 1.5px solid var(--muted);
       transform: translateY(-2px) rotate(45deg);
     }
     .checkpoint-notes details[open] summary::after { transform: translateY(2px) rotate(225deg); }
@@ -1170,28 +1136,23 @@ def render_html(repo):
     li + li { margin-top: 6px; }
     [hidden] { display: none !important; }
     @media (max-width: 860px) {
-      :root { --gutter: 16px; --pill-height: 54px; }
+      :root { --gutter: 16px; }
       .checkpoint-header { gap: 12px; padding-bottom: 16px; }
-      .bar { --step: 40px; padding: 6px; gap: 4px; }
-      .current { min-height: 40px; padding-inline: 12px 16px; }
-      .info { gap: 12px; }
-      .screen-position { --step: 40px; padding: 6px; gap: 8px; }
       .screen-steps { gap: 3px; }
       .picker input { font-size: 16px; }
     }
     @media (min-width: 701px) and (max-width: 1080px) {
-      .info { max-width: 230px; }
-      .screen-position { --step: 36px; gap: 6px; }
+      .screen-position { gap: 6px; }
       .screen-steps { gap: 3px; }
     }
-    @media (min-width: 701px) and (max-width: 960px) {
-      .info { flex-direction: column; gap: 2px; max-width: 160px; }
-      .branch { max-width: 100%; }
+    @media (max-width: 420px), (min-width: 701px) and (max-width: 850px) {
+      .current { padding-block: 2px; }
+      #current-title { grid-template-columns: auto minmax(0, 1fr); }
+      #current-when { grid-column: 1 / -1; font-size: 12px; }
+      #current-when::before { display: none; }
     }
     @media (max-width: 700px) {
-      .checkpoint-header { grid-template-columns: minmax(0, 1fr) auto; }
-      .info { display: none; }
-      .mobile-info { display: grid; }
+      .checkpoint-header { grid-template-columns: minmax(0, 1fr); }
       .screen-position { margin: 0 auto 14px; }
       .screen-frame { --limit: max(240px, 100dvh - var(--menu-top) - 128px - 2 * var(--mat-padding)); }
       .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -1216,7 +1177,17 @@ def render_html(repo):
       </button>
       <h1>
         <button type="button" class="current" id="menu" aria-controls="picker" aria-expanded="false" title="Browse checkpoints">
-          <span id="current-title" aria-live="polite" aria-atomic="true"><span id="current-id"></span><span id="current-name"></span></span>
+          <span id="current-title" aria-live="polite" aria-atomic="true">
+            <span id="current-id"></span>
+            <span class="current-branch">
+              <svg viewBox="0 0 24 24" role="img" aria-label="Branch">
+                <circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>
+                <path d="M6 3v12m12-6c0 6-12 3-12 6"/>
+              </svg>
+              <span id="current-branch"></span>
+            </span>
+            <span class="meta" id="current-when"></span>
+          </span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </h1>
@@ -1239,26 +1210,6 @@ def render_html(repo):
       </div>
     </div>
   </nav>
-  <div class="info">
-    <span class="branch">
-      <svg viewBox="0 0 24 24" role="img" aria-label="Branch">
-        <circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>
-        <path d="M6 3v12m12-6c0 6-12 3-12 6"/>
-      </svg>
-      <span id="current-branch"></span>
-    </span>
-    <span class="meta" id="current-when"></span>
-  </div>
-  <button class="mobile-info" type="button" aria-label="Checkpoint details" popovertarget="details">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>
-    </svg>
-  </button>
-  <div id="details" class="details" popover>
-    <strong id="detail-title"></strong>
-    <p id="detail-branch"></p>
-    <p id="detail-when"></p>
-  </div>
   </header>
   __BODY__
   </main>
@@ -1277,6 +1228,7 @@ def render_html(repo):
     const next = document.getElementById("next");
     const header = document.getElementById("header");
     const currentBranch = document.getElementById("current-branch");
+    const currentWhen = document.getElementById("current-when");
     const noMatches = document.getElementById("no-matches");
     let current = -1;
     let selectedBranch = branchMenu.firstElementChild;
@@ -1422,7 +1374,7 @@ def render_html(repo):
         updateReveal();
         back.disabled = index === 0;
         forward.disabled = index === thumbnails.length - 1;
-        count.textContent = (index + 1) + " / " + thumbnails.length + " · ";
+        count.textContent = (index + 1) + " / " + thumbnails.length;
         caption.replaceChildren(count, label.cloneNode(true));
         caption.title = screenName;
       }
@@ -1469,7 +1421,7 @@ def render_html(repo):
       if (!items[index]) return;
       const fromPicker = !picker.hidden;
       setPicker(false);
-      const {checkpoint, name, branch, when} = items[index].dataset;
+      const {checkpoint, branch, when, shortWhen} = items[index].dataset;
       articles.forEach(article => { article.hidden = article.id !== checkpoint; });
       if (current !== index) {
         const outgoing = screenViews[current];
@@ -1478,13 +1430,11 @@ def render_html(repo):
       }
       if (current >= 0) items[current].removeAttribute("aria-current");
       items[index].setAttribute("aria-current", "true");
-      document.getElementById("current-id").textContent = checkpoint + " · ";
-      document.getElementById("current-name").textContent = name;
+      document.getElementById("current-id").textContent = checkpoint;
       currentBranch.textContent = branch;
-      document.getElementById("current-when").textContent = when;
-      document.getElementById("detail-title").textContent = checkpoint + " · " + name;
-      document.getElementById("detail-branch").textContent = "Branch: " + branch;
-      document.getElementById("detail-when").textContent = when;
+      currentBranch.title = branch;
+      currentWhen.textContent = shortWhen;
+      currentWhen.title = when;
       prev.disabled = index === 0;
       next.disabled = index === items.length - 1;
       header.hidden = false;
